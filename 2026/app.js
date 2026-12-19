@@ -12,25 +12,36 @@
 				archipelago: document.getElementById('venue-archipelago'),
 				parallel: document.getElementById('venue-parallel')
 			};
+			var floorBtns = document.querySelectorAll('#venue-jimei .floor-nav [data-floor]');
+			var floorGroups = {};
+			floorBtns.forEach(function (b) {
+				var id = b.getAttribute('data-floor');
+				floorGroups[id] = document.getElementById(id);
+			});
 
 			var DEFAULT_TAB = 'guide';
 			var DEFAULT_VENUE = 'jimei';
+			var DEFAULT_FLOOR = 'jimei-f1';
 			var tabNames = Object.keys(tabPanels);
 			var venueNames = Object.keys(venuePanels);
+			var floorNames = Object.keys(floorGroups);
 			var lastVenue = DEFAULT_VENUE;
-			var current = { tab: DEFAULT_TAB, venue: DEFAULT_VENUE };
+			var lastFloor = DEFAULT_FLOOR;
+			var current = { tab: DEFAULT_TAB, venue: DEFAULT_VENUE, floor: DEFAULT_FLOOR };
 
-			function normalize(tab, venue) {
+			function normalize(tab, venue, floor) {
+				var fallback = floorNames.indexOf(lastFloor) >= 0 ? lastFloor : DEFAULT_FLOOR;
 				return {
 					tab: tabNames.indexOf(tab) >= 0 ? tab : DEFAULT_TAB,
-					venue: venueNames.indexOf(venue) >= 0 ? venue : DEFAULT_VENUE
+					venue: venueNames.indexOf(venue) >= 0 ? venue : DEFAULT_VENUE,
+					floor: floorNames.indexOf(floor) >= 0 ? floor : fallback
 				};
 			}
 
 			function stateFromHash() {
 				var hash = (location.hash || '').replace(/^#/, '');
 				if (!hash) return null;
-				if (/^jimei-f\d+$/.test(hash)) return { tab: 'guide', venue: 'jimei' };
+				if (floorNames.indexOf(hash) >= 0) return { tab: 'guide', venue: 'jimei', floor: hash };
 				if (/^(d20|d21|d22|howto)$/.test(hash)) return { tab: 'opening-week', venue: null };
 				return null;
 			}
@@ -45,19 +56,24 @@
 				if (fromHash) {
 					tab = fromHash.tab;
 					if (fromHash.venue) venue = fromHash.venue;
+					if (fromHash.floor) lastFloor = fromHash.floor;
 				}
-				var state = normalize(tab, venue);
+				var state = normalize(tab, venue, fromHash && fromHash.floor);
+				if (!(fromHash && fromHash.floor)) state.floor = DEFAULT_FLOOR;
 				state.venue = state.tab === DEFAULT_TAB ? (venueNames.indexOf(venue) >= 0 ? venue : lastVenue) : DEFAULT_VENUE;
 				return state;
 			}
 
-			function writeUrl(state, replace, clearHash) {
+			function writeUrl(state, replace, syncHash) {
 				try {
 					var url = new URL(location.href);
 					url.searchParams.set('tab', state.tab);
 					if (state.tab === DEFAULT_TAB) url.searchParams.set('venue', state.venue);
 					else url.searchParams.delete('venue');
-					if (clearHash) url.hash = '';
+					if (syncHash) {
+						url.hash = state.tab === DEFAULT_TAB && state.venue === DEFAULT_VENUE && floorNames.indexOf(state.floor) >= 0
+							? state.floor : '';
+					}
 					if (replace) history.replaceState(null, '', url.href);
 					else history.pushState(null, '', url.href);
 				} catch (e) {
@@ -68,6 +84,7 @@
 			function applyState(next, scroll) {
 				current = next;
 				if (next.tab === DEFAULT_TAB) lastVenue = next.venue;
+				if (floorNames.indexOf(next.floor) >= 0) lastFloor = next.floor;
 
 				tabBtns.forEach(function (b) {
 					b.classList.toggle('active', b.getAttribute('data-tab') === next.tab);
@@ -80,6 +97,15 @@
 				});
 				Object.keys(venuePanels).forEach(function (key) {
 					venuePanels[key].classList.toggle('active', key === next.venue);
+				});
+				floorBtns.forEach(function (b) {
+					var on = b.getAttribute('data-floor') === next.floor;
+					b.classList.toggle('active', on);
+					b.setAttribute('aria-selected', on ? 'true' : 'false');
+				});
+				floorNames.forEach(function (id) {
+					floorGroups[id].classList.toggle('active', id === next.floor);
+					floorGroups[id].setAttribute('role', 'tabpanel');
 				});
 
 				if (next.tab === 'notes') {
@@ -107,29 +133,48 @@
 				});
 			});
 
+			floorBtns.forEach(function (btn) {
+				btn.addEventListener('click', function (e) {
+					e.preventDefault();
+					var next = normalize(DEFAULT_TAB, DEFAULT_VENUE, btn.getAttribute('data-floor'));
+					writeUrl(next, false, true);
+					applyState(next, false);
+					var target = floorGroups[next.floor];
+					if (target) target.scrollIntoView();
+				});
+			});
+
+			function scrollToHash() {
+				var target = document.getElementById((location.hash || '').slice(1));
+				if (target) target.scrollIntoView();
+				return !!target;
+			}
+
 			window.addEventListener('popstate', function () {
-				applyState(readState(), true);
+				var next = readState();
+				applyState(next, false);
+				if (!scrollToHash()) window.scrollTo({ top: 0, behavior: 'smooth' });
 			});
 
 			window.addEventListener('hashchange', function () {
 				var fromHash = stateFromHash();
 				if (!fromHash) return;
-				var next = normalize(fromHash.tab, fromHash.venue || lastVenue);
-				if (next.tab === current.tab && next.venue === current.venue) return;
+				if (fromHash.floor) lastFloor = fromHash.floor;
+				var next = normalize(fromHash.tab, fromHash.venue || lastVenue, fromHash.floor);
+				if (next.tab === current.tab && next.venue === current.venue && next.floor === current.floor) {
+					scrollToHash();
+					return;
+				}
 				writeUrl(next, true, false);
 				applyState(next, false);
-				var target = document.getElementById((location.hash || '').slice(1));
-				if (target) target.scrollIntoView();
+				scrollToHash();
 			});
 
 			var initial = readState();
 			applyState(initial, false);
 			writeUrl(initial, true, false);
 			if (stateFromHash()) {
-				setTimeout(function () {
-					var target = document.getElementById((location.hash || '').slice(1));
-					if (target) target.scrollIntoView();
-				}, 0);
+				setTimeout(scrollToHash, 0);
 			}
 		})();
 

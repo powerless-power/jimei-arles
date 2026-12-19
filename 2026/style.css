@@ -212,6 +212,21 @@
 			background: #eaeaef
 		}
 
+		.floor-nav a.active {
+			color: var(--ink);
+			background: #fff;
+			box-shadow: 0 1px 3px #0002;
+			font-weight: 600
+		}
+
+		#venue-jimei .floor-group {
+			display: none
+		}
+
+		#venue-jimei .floor-group.active {
+			display: block
+		}
+
 		.tab-panel,
 		.venue-panel {
 			display: none

@@ -30,7 +30,7 @@
 
 ## URL 导航
 
-页面用查询参数记录当前 tab 与场馆 sub tab，可直接通过 URL 打开指定位置，例如 `2026/index.html?tab=opening-week` 打开开幕周，`2026/index.html?tab=guide&venue=threeshadows` 打开三影堂厦门。也可用 `?venue=parallel` 简写，默认进入导览页。切换 tab 或场馆会更新地址并支持浏览器前进/后退；原有的楼层锚点（如 `#jimei-f2`）和开幕周日期锚点（如 `#d20`）仍可直接使用，单独打开这些锚点也会自动切到对应 tab。
+页面用查询参数记录当前 tab 与场馆 sub tab，可直接通过 URL 打开指定位置，例如 `2026/index.html?tab=opening-week` 打开开幕周，`2026/index.html?tab=guide&venue=threeshadows` 打开三影堂厦门。也可用 `?venue=parallel` 简写，默认进入导览页。切换 tab、场馆或楼层会更新地址并支持浏览器前进/后退。集美艺术中心的楼层是标签页，一次只显示一层，点选后写入 `#jimei-fN`；直接打开该锚点会自动切到对应楼层。开幕周日期锚点（如 `#d20`）仍可直接使用，会自动切到对应 tab。
 
 ## 信息来源
 

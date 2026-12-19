@@ -48,11 +48,11 @@
 		<!-- 场馆 A：集美艺术中心 -->
 		<div id="venue-jimei" class="venue-panel active">
 			<div class="floor-nav-wrap">
-				<nav class="floor-nav">
-					<a href="#jimei-f1">F1 特展 / 市集 / 聚光</a>
-					<a href="#jimei-f2">F2 年度阿尔勒 / 图书奖 / 幻灯 / 特别呈现</a>
-					<a href="#jimei-f3">F3 发现奖 / 无界 / 藏家故事 / 聚光</a>
-					<a href="#jimei-f4">F4 中国律动 / 聚光</a>
+				<nav class="floor-nav" role="tablist" aria-label="集美艺术中心楼层">
+					<a href="#jimei-f1" data-floor="jimei-f1" class="active" role="tab" aria-selected="true" aria-controls="jimei-f1">F1 特展 / 市集 / 聚光</a>
+					<a href="#jimei-f2" data-floor="jimei-f2" role="tab" aria-selected="false" aria-controls="jimei-f2">F2 年度阿尔勒 / 图书奖 / 幻灯 / 特别呈现</a>
+					<a href="#jimei-f3" data-floor="jimei-f3" role="tab" aria-selected="false" aria-controls="jimei-f3">F3 发现奖 / 无界 / 藏家故事 / 聚光</a>
+					<a href="#jimei-f4" data-floor="jimei-f4" role="tab" aria-selected="false" aria-controls="jimei-f4">F4 中国律动 / 聚光</a>
 				</nav>
 			</div>
 
@@ -68,7 +68,7 @@
 				</div>
 
 				<!-- F1 -->
-				<div class="floor-group" id="jimei-f1">
+				<div class="floor-group active" id="jimei-f1" role="tabpanel">
 					<div class="floor-label"><span class="badge">F1</span><span class="desc">特展 / 北欧专列 / 群展 / 艺术市集 / 聚光</span>
 					</div>
 					<div class="grid">
