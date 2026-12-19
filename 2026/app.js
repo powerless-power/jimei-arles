@@ -222,7 +222,9 @@
 			el.deleteBtn = $('note-delete');
 			el.toast = $('note-toast');
 			el.progress = $('export-progress');
+			el.progressText = $('export-progress-text');
 			el.exportBtn = $('export-notes-btn');
+			el.exportMenu = $('export-menu');
 			el.lightbox = $('note-lightbox');
 			el.lightboxImg = $('note-lightbox-img');
 			el.notesTab = $('tab-notes');
@@ -655,6 +657,8 @@
 				if (e.keyCode !== 27 && e.key !== 'Escape') return;
 				if (el.lightbox.classList.contains('show')) {
 					el.lightbox.classList.remove('show');
+				} else if (el.exportMenu && el.exportMenu.classList.contains('open')) {
+					closeExportMenu();
 				} else if (el.panel.classList.contains('open')) {
 					closePanel();
 				}
@@ -852,12 +856,69 @@
 				});
 			}
 
-			function readBlobAsDataUrl(blob) {
+			function readBlobAsBytes(blob) {
 				return new Promise(function (resolve, reject) {
 					var reader = new FileReader();
 					reader.onerror = function () { reject(new Error('文件读取失败')); };
-					reader.onload = function () { resolve(reader.result); };
-					reader.readAsDataURL(blob);
+					reader.onload = function () { resolve(new Uint8Array(reader.result)); };
+					reader.readAsArrayBuffer(blob);
+				});
+			}
+
+			function bytesToBase64(bytes) {
+				var chunk = 0x2000;
+				var parts = [];
+				for (var i = 0; i < bytes.length; i += chunk) {
+					parts.push(String.fromCharCode.apply(null, bytes.subarray(i, i + chunk)));
+				}
+				return btoa(parts.join(''));
+			}
+
+			function dataUrlFromImage(img) {
+				return 'data:' + (img.type || 'image/jpeg') + ';base64,' + bytesToBase64(img.bytes);
+			}
+
+			function collectExportData(notes) {
+				var map = {};
+				notes.forEach(function (n) { map[n.key] = n; });
+
+				var photoIds = [];
+				notes.forEach(function (note) {
+					(note.photoIds || []).forEach(function (id) {
+						if (photoIds.indexOf(id) < 0) photoIds.push(id);
+					});
+				});
+
+				var photos = {};
+				var photoTasks = photoIds.map(function (id) {
+					return DB.getPhoto(id).then(function (photo) {
+						if (!photo || !photo.blob) return;
+						return readBlobAsBytes(photo.blob).then(function (bytes) {
+							photos[id] = { bytes: bytes, type: photo.blob.type || 'image/jpeg' };
+						});
+					}).catch(function () {});
+				});
+
+				return Promise.all(photoTasks).then(function () {
+					var entries = [];
+					state.items.forEach(function (item) {
+						var note = map[item.key];
+						if (!hasContent(note)) return;
+						var images = [];
+						(note.photoIds || []).forEach(function (id) {
+							if (photos[id]) images.push({ id: id, bytes: photos[id].bytes, type: photos[id].type });
+						});
+						entries.push({
+							key: item.key,
+							title: note.title || item.title,
+							meta: note.meta || item.meta,
+							section: item.section,
+							text: note.text || '',
+							updatedAt: note.updatedAt || 0,
+							images: images
+						});
+					});
+					return entries;
 				});
 			}
 
@@ -884,110 +945,392 @@
 				return state.pdfLoading;
 			}
 
-			function buildDocDefinition(notes) {
-				var map = {};
-				notes.forEach(function (n) { map[n.key] = n; });
+			function buildDocDefinition(entries) {
+				var content = [
+					{ text: '我的观展笔记', fontSize: 24, bold: true, margin: [0, 0, 0, 6] },
+					{ text: '2026 集美·阿尔勒影像艺术季 · 导出于 ' + formatDate(Date.now()), fontSize: 10, color: '#6e6e73', margin: [0, 0, 0, 12] },
+					{ canvas: [{ type: 'rect', x: 0, y: 0, w: 40, h: 2, color: '#b54a3a' }], margin: [0, 0, 0, 18] }
+				];
 
-				var photoIds = [];
-				notes.forEach(function (note) {
-					(note.photoIds || []).forEach(function (id) {
-						if (photoIds.indexOf(id) < 0) photoIds.push(id);
-					});
-				});
+				var lastSection = '';
+				entries.forEach(function (entry) {
+					if (entry.section !== lastSection) {
+						content.push({
+							text: entry.section,
+							fontSize: 14,
+							bold: true,
+							color: '#b54a3a',
+							margin: [0, 14, 0, 8]
+						});
+						lastSection = entry.section;
+					}
 
-				var photos = {};
-				var photoTasks = photoIds.map(function (id) {
-					return DB.getPhoto(id).then(function (photo) {
-						if (!photo || !photo.blob) return null;
-						return readBlobAsDataUrl(photo.blob);
-					}).then(function (dataUrl) {
-						if (dataUrl) photos[id] = dataUrl;
-					}).catch(function () {});
-				});
-
-				return Promise.all(photoTasks).then(function () {
-					var content = [
-						{ text: '我的观展笔记', fontSize: 24, bold: true, margin: [0, 0, 0, 6] },
-						{ text: '2026 集美·阿尔勒影像艺术季 · 导出于 ' + formatDate(Date.now()), fontSize: 10, color: '#6e6e73', margin: [0, 0, 0, 12] },
-						{ canvas: [{ type: 'rect', x: 0, y: 0, w: 40, h: 2, color: '#b54a3a' }], margin: [0, 0, 0, 18] }
+					var stack = [
+						{ text: entry.meta, fontSize: 9, color: '#a1a1a6', margin: [0, 0, 0, 3] },
+						{ text: entry.title, fontSize: 14, bold: true, margin: [0, 0, 0, 6] }
 					];
 
-					var lastSection = '';
-					state.items.forEach(function (item) {
-						var note = map[item.key];
-						if (!hasContent(note)) return;
+					if (entry.text && entry.text.trim()) {
+						stack.push({ text: entry.text, fontSize: 10.5, color: '#3a3a3c', lineHeight: 1.6 });
+					}
 
-						if (item.section !== lastSection) {
-							content.push({
-								text: item.section,
-								fontSize: 14,
-								bold: true,
-								color: '#b54a3a',
-								margin: [0, 14, 0, 8]
-							});
-							lastSection = item.section;
-						}
-
-						var stack = [
-							{ text: note.meta || item.meta, fontSize: 9, color: '#a1a1a6', margin: [0, 0, 0, 3] },
-							{ text: note.title || item.title, fontSize: 14, bold: true, margin: [0, 0, 0, 6] }
-						];
-
-						if (note.text && note.text.trim()) {
-							stack.push({ text: note.text, fontSize: 10.5, color: '#3a3a3c', lineHeight: 1.6 });
-						}
-
-						var images = [];
-						(note.photoIds || []).forEach(function (id) {
-							if (photos[id]) {
-								images.push({ image: photos[id], width: 120, margin: [0, 8, 8, 0] });
-							}
-						});
-						if (images.length) {
-							stack.push({ columns: images, columnGap: 8 });
-						}
-
-						content.push({
-							stack: stack,
-							margin: [0, 0, 0, 16],
-							pageBreak: 'avoid'
-						});
+					var images = [];
+					entry.images.forEach(function (img) {
+						images.push({ image: dataUrlFromImage(img), width: 120, margin: [0, 8, 8, 0] });
 					});
+					if (images.length) {
+						stack.push({ columns: images, columnGap: 8 });
+					}
 
-					return {
-						pageSize: 'A4',
-						pageMargins: [40, 44, 40, 44],
-						defaultStyle: { font: 'NotoSansSC', fontSize: 10.5, color: '#1c1c1e' },
-						content: content
-					};
+					content.push({
+						stack: stack,
+						margin: [0, 0, 0, 16],
+						pageBreak: 'avoid'
+					});
+				});
+
+				return {
+					pageSize: 'A4',
+					pageMargins: [40, 44, 40, 44],
+					defaultStyle: { font: 'NotoSansSC', fontSize: 10.5, color: '#1c1c1e' },
+					content: content
+				};
+			}
+
+			/* ---------- Markdown 导出 ---------- */
+
+			function truncateUtf8(text, maxBytes) {
+				var out = '';
+				var bytes = 0;
+				var i = 0;
+				while (i < text.length && bytes < maxBytes) {
+					var c = text.charCodeAt(i);
+					var unit;
+					var size;
+					if (c >= 0xd800 && c <= 0xdbff && i + 1 < text.length) {
+						var d = text.charCodeAt(i + 1);
+						if (d >= 0xdc00 && d <= 0xdfff) {
+							unit = text.substr(i, 2);
+							size = 4;
+							i += 2;
+						} else {
+							unit = text.charAt(i);
+							size = 3;
+							i += 1;
+						}
+					} else {
+						unit = text.charAt(i);
+						size = c < 0x80 ? 1 : (c < 0x800 ? 2 : 3);
+						i += 1;
+					}
+					if (bytes + size > maxBytes) break;
+					out += unit;
+					bytes += size;
+				}
+				return out;
+			}
+
+			function safeFileName(name, fallback) {
+				var s = cleanText(name || '')
+					.replace(/[\\/:*?"<>|()#\[\]\u0000-\u001f]/g, '')
+					.replace(/\s+/g, '-')
+					.replace(/-+/g, '-')
+					.replace(/^[.\-]+|[.\-]+$/g, '');
+				return truncateUtf8(s || fallback || 'note', 72);
+			}
+
+			function yamlValue(value) {
+				return JSON.stringify(cleanText(value || ''));
+			}
+
+			function noteFrontMatter(entry) {
+				var lines = [
+					'---',
+					'title: ' + yamlValue(entry.title),
+					'category: ' + yamlValue(entry.section),
+					'meta: ' + yamlValue(entry.meta)
+				];
+				if (entry.updatedAt) lines.push('updated: ' + yamlValue(formatDate(entry.updatedAt)));
+				lines.push('tags: ["集美阿尔勒", "观展笔记"]', '---', '');
+				return lines.join('\n');
+			}
+
+			function entryMarkdown(entry, images, level) {
+				var prefix = new Array(level + 1).join('#');
+				var lines = [prefix + ' ' + entry.title, ''];
+				if (entry.meta) lines.push('*' + entry.meta + '*', '');
+				if (entry.text && entry.text.trim()) lines.push(entry.text, '');
+				if (images.length) {
+					lines.push(prefix + '# 照片', '');
+					images.forEach(function (image) {
+						lines.push('![' + image.alt + '](' + image.path + ')', '');
+					});
+				}
+				return lines.join('\n');
+			}
+
+			function imagePath(img) {
+				return 'attachments/' + safeFileName(img.id || 'photo', 'photo') + '.jpg';
+			}
+
+			function collectImages(entry, files, seen, inline) {
+				return entry.images.map(function (img, i) {
+					var path = inline ? dataUrlFromImage(img) : imagePath(img);
+					if (!inline && !seen[path]) {
+						seen[path] = true;
+						files.push({ path: path, data: img.bytes });
+					}
+					return { path: path, alt: '照片 ' + (i + 1) };
 				});
 			}
 
-			function exportPDF() {
+			function buildVaultFiles(entries) {
+				var files = [];
+				var seen = {};
+				var links = [];
+				entries.forEach(function (entry, index) {
+					var name = ('000' + (index + 1)).slice(-3) + '-' + safeFileName(entry.title, '笔记' + (index + 1)) + '.md';
+					var images = collectImages(entry, files, seen, false);
+					files.push({ path: name, data: noteFrontMatter(entry) + entryMarkdown(entry, images, 1) });
+					links.push((index + 1) + '. [' + entry.title.replace(/([\[\]])/g, '\\$1') + '](' + name + ')');
+				});
+				var indexBody = [
+					'# 2026 集美·阿尔勒 · 我的观展笔记',
+					'',
+					'导出于 ' + formatDate(Date.now()) + '，共 ' + entries.length + ' 条笔记。',
+					'',
+					'## 目录',
+					''
+				].concat(links, [
+					'',
+					'> 图片位于 `attachments/`，解压后导入支持 Markdown 的笔记软件即可继续编辑。',
+					''
+				]);
+				files.unshift({ path: '00-索引.md', data: indexBody.join('\n') });
+				return files;
+			}
+
+			function buildSingleFiles(entries) {
+				var files = [];
+				var seen = {};
+				var lines = [
+					'# 我的观展笔记',
+					'',
+					'2026 集美·阿尔勒影像艺术季 · 导出于 ' + formatDate(Date.now()),
+					''
+				];
+				var lastSection = '';
+				entries.forEach(function (entry) {
+					if (entry.section !== lastSection) {
+						lines.push('## ' + entry.section, '');
+						lastSection = entry.section;
+					}
+					var images = collectImages(entry, files, seen, false);
+					lines.push(entryMarkdown(entry, images, 3), '');
+				});
+				files.push({ path: '集美阿尔勒2026-我的笔记.md', data: lines.join('\n') });
+				return files;
+			}
+
+			function buildInlineFiles(entries) {
+				var lines = [
+					'# 我的观展笔记',
+					'',
+					'2026 集美·阿尔勒影像艺术季 · 导出于 ' + formatDate(Date.now()),
+					''
+				];
+				var lastSection = '';
+				entries.forEach(function (entry) {
+					if (entry.section !== lastSection) {
+						lines.push('## ' + entry.section, '');
+						lastSection = entry.section;
+					}
+					var images = collectImages(entry, [], {}, true);
+					lines.push(entryMarkdown(entry, images, 3), '');
+				});
+				return [{ path: '集美阿尔勒2026-我的笔记.md', data: lines.join('\n') }];
+			}
+
+			function buildMarkdownFiles(entries, mode) {
+				if (mode === 'md-vault') return buildVaultFiles(entries);
+				if (mode === 'md-inline') return buildInlineFiles(entries);
+				return buildSingleFiles(entries);
+			}
+
+			/* ---------- ZIP 打包 ---------- */
+
+			var CRC_TABLE = (function () {
+				var table = new Uint32Array(256);
+				for (var n = 0; n < 256; n++) {
+					var c = n;
+					for (var k = 0; k < 8; k++) {
+						c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+					}
+					table[n] = c >>> 0;
+				}
+				return table;
+			})();
+
+			function crc32(bytes) {
+				var c = 0xffffffff;
+				for (var i = 0; i < bytes.length; i++) {
+					c = CRC_TABLE[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
+				}
+				return (c ^ 0xffffffff) >>> 0;
+			}
+
+			function utf8Bytes(text) {
+				if (typeof TextEncoder === 'function') return new TextEncoder().encode(text);
+				var out = [];
+				for (var i = 0; i < text.length; i++) {
+					var c = text.charCodeAt(i);
+					if (c >= 0xd800 && c <= 0xdbff && i + 1 < text.length) {
+						var d = text.charCodeAt(i + 1);
+						if (d >= 0xdc00 && d <= 0xdfff) {
+							var cp = 0x10000 + ((c - 0xd800) << 10) + (d - 0xdc00);
+							out.push(0xf0 | (cp >> 18), 0x80 | ((cp >> 12) & 0x3f), 0x80 | ((cp >> 6) & 0x3f), 0x80 | (cp & 0x3f));
+							i++;
+							continue;
+						}
+					}
+					if (c < 0x80) out.push(c);
+					else if (c < 0x800) out.push(0xc0 | (c >> 6), 0x80 | (c & 0x3f));
+					else out.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f));
+				}
+				return new Uint8Array(out);
+			}
+
+			function zipDateTime(d) {
+				var year = Math.max(1980, d.getFullYear());
+				return {
+					time: (d.getHours() << 11) | (d.getMinutes() << 5) | Math.floor(d.getSeconds() / 2),
+					date: ((year - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate()
+				};
+			}
+
+			function createZip(files) {
+				var parts = [];
+				var central = [];
+				var offset = 0;
+				var stamp = zipDateTime(new Date());
+
+				files.forEach(function (file) {
+					var nameBytes = utf8Bytes(file.path);
+					var data = typeof file.data === 'string' ? utf8Bytes(file.data) : file.data;
+					var crc = crc32(data);
+
+					var local = new Uint8Array(30 + nameBytes.length);
+					var lv = new DataView(local.buffer);
+					lv.setUint32(0, 0x04034b50, true);
+					lv.setUint16(4, 20, true);
+					lv.setUint16(6, 0x0800, true);
+					lv.setUint16(8, 0, true);
+					lv.setUint16(10, stamp.time, true);
+					lv.setUint16(12, stamp.date, true);
+					lv.setUint32(14, crc, true);
+					lv.setUint32(18, data.length, true);
+					lv.setUint32(22, data.length, true);
+					lv.setUint16(26, nameBytes.length, true);
+					lv.setUint16(28, 0, true);
+					local.set(nameBytes, 30);
+					parts.push(local, data);
+
+					var dir = new Uint8Array(46 + nameBytes.length);
+					var dv = new DataView(dir.buffer);
+					dv.setUint32(0, 0x02014b50, true);
+					dv.setUint16(4, 20, true);
+					dv.setUint16(6, 20, true);
+					dv.setUint16(8, 0x0800, true);
+					dv.setUint16(10, 0, true);
+					dv.setUint16(12, stamp.time, true);
+					dv.setUint16(14, stamp.date, true);
+					dv.setUint32(16, crc, true);
+					dv.setUint32(20, data.length, true);
+					dv.setUint32(24, data.length, true);
+					dv.setUint16(28, nameBytes.length, true);
+					dv.setUint16(30, 0, true);
+					dv.setUint16(32, 0, true);
+					dv.setUint16(34, 0, true);
+					dv.setUint16(36, 0, true);
+					dv.setUint32(38, 0, true);
+					dv.setUint32(42, offset, true);
+					dir.set(nameBytes, 46);
+					central.push(dir);
+
+					offset += local.length + data.length;
+				});
+
+				var centralSize = 0;
+				central.forEach(function (dir) { centralSize += dir.length; });
+
+				var end = new Uint8Array(22);
+				var ev = new DataView(end.buffer);
+				ev.setUint32(0, 0x06054b50, true);
+				ev.setUint16(4, 0, true);
+				ev.setUint16(6, 0, true);
+				ev.setUint16(8, files.length, true);
+				ev.setUint16(10, files.length, true);
+				ev.setUint32(12, centralSize, true);
+				ev.setUint32(16, offset, true);
+				ev.setUint16(20, 0, true);
+
+				return new Blob(parts.concat(central, [end]), { type: 'application/zip' });
+			}
+
+			function downloadBlob(blob, filename) {
+				var url = URL.createObjectURL(blob);
+				var a = document.createElement('a');
+				a.href = url;
+				a.download = filename;
+				document.body.appendChild(a);
+				a.click();
+				document.body.removeChild(a);
+				setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+			}
+
+			function setExportBusy(busy, text) {
+				el.exportBtn.classList.toggle('busy', !!busy);
+				el.progress.classList.toggle('show', !!busy);
+				if (busy && text && el.progressText) el.progressText.textContent = text;
+			}
+
+			function startExport(mode) {
 				if (!state.available) {
 					toast('浏览器存储不可用，无法导出');
 					return;
 				}
 				if (el.exportBtn.classList.contains('busy')) return;
-				el.exportBtn.classList.add('busy');
-				el.progress.classList.add('show');
+
+				var isPdf = mode === 'pdf';
+				setExportBusy(true, isPdf ? '正在生成 PDF，请稍候…' : '正在整理笔记与图片，请稍候…');
 
 				DB.getAllNotes().then(function (notes) {
 					var active = (notes || []).filter(hasContent);
 					if (!active.length) return { empty: true };
-					return Promise.all([
-						loadPdfLib(),
-						buildDocDefinition(active)
-					]).then(function (results) {
-						return pdfMake.createPdf(results[1]).download('集美阿尔勒2026-我的笔记.pdf');
+					return collectExportData(active).then(function (entries) {
+						if (!entries.length) return { empty: true };
+						if (isPdf) {
+							return loadPdfLib().then(function () {
+								return pdfMake.createPdf(buildDocDefinition(entries)).download('集美阿尔勒2026-我的笔记.pdf');
+							});
+						}
+						var files = buildMarkdownFiles(entries, mode);
+						if (mode === 'md-inline') {
+							var first = files[0];
+							var blob = typeof first.data === 'string'
+								? new Blob([first.data], { type: 'text/markdown;charset=utf-8' })
+								: first.data;
+							downloadBlob(blob, first.path);
+						} else {
+							downloadBlob(createZip(files), '集美阿尔勒2026-我的笔记-markdown.zip');
+						}
 					});
 				}).then(function (res) {
-					el.exportBtn.classList.remove('busy');
-					el.progress.classList.remove('show');
-					if (!res || !res.empty) toast('PDF 已导出');
+					setExportBusy(false);
+					if (res && res.empty) toast('还没有可导出的笔记');
+					else toast(isPdf ? 'PDF 已导出' : 'Markdown 已导出');
 				}).catch(function (err) {
-					el.exportBtn.classList.remove('busy');
-					el.progress.classList.remove('show');
+					setExportBusy(false);
 					var msg = (err && err.message === 'CDN 加载失败')
 						? '导出组件加载失败，请联网后重试'
 						: '导出失败，请重试';
@@ -996,7 +1339,43 @@
 				});
 			}
 
-			el.exportBtn.addEventListener('click', exportPDF);
+			function closeExportMenu() {
+				if (!el.exportMenu) return;
+				el.exportMenu.classList.remove('open');
+				el.exportBtn.setAttribute('aria-expanded', 'false');
+			}
+
+			el.exportBtn.addEventListener('click', function (e) {
+				e.stopPropagation();
+				if (el.exportBtn.classList.contains('busy')) return;
+				if (!state.available) {
+					toast('浏览器存储不可用，无法导出');
+					return;
+				}
+				if (!el.exportMenu) {
+					startExport('pdf');
+					return;
+				}
+				var open = el.exportMenu.classList.contains('open');
+				el.exportMenu.classList.toggle('open', !open);
+				el.exportBtn.setAttribute('aria-expanded', open ? 'false' : 'true');
+			});
+
+			document.addEventListener('click', function (e) {
+				if (!el.exportMenu || !el.exportMenu.classList.contains('open')) return;
+				if (el.exportMenu.contains(e.target) || el.exportBtn.contains(e.target)) return;
+				closeExportMenu();
+			});
+
+			if (el.exportMenu) {
+				Array.prototype.forEach.call(el.exportMenu.querySelectorAll('[data-export-mode]'), function (btn) {
+					btn.addEventListener('click', function () {
+						var mode = btn.getAttribute('data-export-mode');
+						closeExportMenu();
+						startExport(mode);
+					});
+				});
+			}
 
 			/* ---------- 启动 ---------- */
 
@@ -1018,6 +1397,7 @@
 					});
 					el.exportBtn.classList.add('disabled');
 					el.exportBtn.title = '浏览器存储不可用，无法导出';
+					closeExportMenu();
 					console.warn('[NotesApp] IndexedDB unavailable', err);
 				});
 			}

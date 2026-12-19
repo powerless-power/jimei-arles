@@ -1924,14 +1924,39 @@
 					<h2>我的笔记</h2>
 					<p class="notes-desc">已记录 <strong id="notes-count">0</strong> 条笔记，按导览顺序排列。点开任意一条可以继续编辑；内容只保存在当前浏览器。</p>
 				</div>
-				<button id="export-notes-btn" class="export-btn" type="button" title="导出全部笔记为 PDF" aria-label="导出全部笔记为 PDF">
-					<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
-						stroke-linejoin="round" aria-hidden="true">
-						<path d="M12 3v12m0 0 4-4m-4 4-4-4"></path>
-						<path d="M4 17v3h16v-3"></path>
-					</svg>
-					<span>导出笔记 PDF</span>
-				</button>
+				<div class="export-wrap">
+					<button id="export-notes-btn" class="export-btn" type="button" title="导出笔记" aria-label="导出笔记"
+						aria-haspopup="true" aria-expanded="false" aria-controls="export-menu">
+						<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+							stroke-linejoin="round" aria-hidden="true">
+							<path d="M12 3v12m0 0 4-4m-4 4-4-4"></path>
+							<path d="M4 17v3h16v-3"></path>
+						</svg>
+						<span>导出笔记</span>
+						<svg class="export-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+							stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+							<path d="M6 9l6 6 6-6"></path>
+						</svg>
+					</button>
+					<div id="export-menu" class="export-menu" role="menu">
+						<button type="button" class="export-option" role="menuitem" data-export-mode="pdf">
+							<span class="export-option-title">PDF</span>
+							<span class="export-option-desc">适合阅读与打印，文件名与之前一致</span>
+						</button>
+						<button type="button" class="export-option" role="menuitem" data-export-mode="md-vault">
+							<span class="export-option-title">Markdown · 多文件（推荐）</span>
+							<span class="export-option-desc">每条笔记一个 .md，图片在 attachments/，适合大多数笔记软件</span>
+						</button>
+						<button type="button" class="export-option" role="menuitem" data-export-mode="md-single">
+							<span class="export-option-title">Markdown · 单文件</span>
+							<span class="export-option-desc">所有笔记合并为一个 .md，图片在 attachments/</span>
+						</button>
+						<button type="button" class="export-option" role="menuitem" data-export-mode="md-inline">
+							<span class="export-option-title">Markdown · 单文件内嵌图片</span>
+							<span class="export-option-desc">一个 .md，图片以 base64 内嵌；部分笔记软件可能不显示内嵌图片</span>
+						</button>
+					</div>
+				</div>
 			</div>
 
 			<div id="notes-empty" class="notes-empty" hidden>
@@ -2009,7 +2034,7 @@
 
 	<div id="export-progress" class="export-progress" aria-live="polite">
 		<div class="export-spinner"></div>
-		<span>正在生成 PDF，请稍候…</span>
+		<span id="export-progress-text">正在导出，请稍候…</span>
 	</div>
 
 	<script src="app.js" defer></script>
