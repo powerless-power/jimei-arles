@@ -1208,6 +1208,33 @@
 			color: #a1a1a6
 		}
 
+		.note-photos-actions {
+			display: flex;
+			align-items: center;
+			gap: 10px
+		}
+
+		.note-sort-btn {
+			border: 0;
+			border-radius: 8px;
+			background: var(--accent-soft);
+			color: var(--accent);
+			font: inherit;
+			font-size: 11.5px;
+			padding: 4px 10px;
+			cursor: pointer;
+			transition: background .2s, color .2s
+		}
+
+		.note-sort-btn:hover {
+			background: var(--accent);
+			color: #fff
+		}
+
+		.note-sort-btn[hidden] {
+			display: none
+		}
+
 		.note-photo-strip {
 			display: flex;
 			flex-wrap: wrap;
@@ -1223,8 +1250,7 @@
 			overflow: hidden;
 			background: #f0f0f2;
 			box-shadow: 0 1px 3px #0001;
-			cursor: grab;
-			touch-action: none;
+			cursor: zoom-in;
 			user-select: none;
 			-webkit-user-select: none
 		}
@@ -1237,6 +1263,14 @@
 			cursor: zoom-in
 		}
 
+		.note-photo-strip.sorting .note-photo {
+			cursor: grab
+		}
+
+		.note-photo-strip.sorting .note-photo img {
+			cursor: grab
+		}
+
 		.note-photo.dragging {
 			z-index: 2;
 			opacity: .6;
@@ -1246,37 +1280,9 @@
 			box-shadow: 0 6px 18px #0003
 		}
 
-		.note-photo-strip.sorting .note-photo img {
-			cursor: grabbing
-		}
-
-		.note-photo-del {
-			position: absolute;
-			top: 4px;
-			right: 4px;
-			min-width: 20px;
-			height: 20px;
-			border: 0;
-			border-radius: 10px;
-			background: rgba(28, 28, 30, .68);
-			color: #fff;
-			font: inherit;
-			font-size: 13px;
-			line-height: 20px;
-			padding: 0 5px;
-			cursor: pointer;
-			opacity: 0;
-			transition: opacity .2s, background .2s
-		}
-
-		.note-photo:hover .note-photo-del,
-		.note-photo-del.confirming {
-			opacity: 1
-		}
-
-		.note-photo-del.confirming {
-			background: #c0392b;
-			font-size: 10px
+		.note-photo-strip.sorting + .note-add-photo,
+		.note-photo-strip.sorting ~ .note-photo-hint {
+			display: none
 		}
 
 		.note-add-photo {
@@ -1443,6 +1449,35 @@
 			max-height: 100%;
 			object-fit: contain;
 			border-radius: 8px
+		}
+
+		.note-lightbox-actions {
+			position: absolute;
+			bottom: 28px;
+			left: 50%;
+			transform: translateX(-50%);
+			z-index: 1;
+			cursor: default
+		}
+
+		.note-lightbox-del {
+			border: 0;
+			border-radius: 10px;
+			background: rgba(255, 255, 255, .16);
+			color: #fff;
+			font: inherit;
+			font-size: 13px;
+			padding: 9px 18px;
+			cursor: pointer;
+			transition: background .2s
+		}
+
+		.note-lightbox-del:hover {
+			background: rgba(255, 255, 255, .28)
+		}
+
+		.note-lightbox-del.confirming {
+			background: #c0392b
 		}
 
 		/* ------ 笔记预览 ------ */

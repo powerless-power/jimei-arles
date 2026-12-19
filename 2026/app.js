@@ -205,7 +205,10 @@
 				fontRegistered: false,
 				notesRenderId: 0,
 				notesUrls: [],
-				photoDrag: null
+				photoDrag: null,
+				sortingPhotos: false,
+				lightboxPhotoId: null,
+				lightboxConfirmTimer: null
 			};
 
 			var el = {};
@@ -228,6 +231,10 @@
 			el.exportMenu = $('export-menu');
 			el.lightbox = $('note-lightbox');
 			el.lightboxImg = $('note-lightbox-img');
+			el.lightboxActions = $('note-lightbox-actions');
+			el.lightboxDel = $('note-lightbox-del');
+			el.sortBtn = $('note-sort-btn');
+			el.sortDoneBtn = $('note-sort-done');
 			el.notesTab = $('tab-notes');
 			el.notesList = $('notes-list');
 			el.notesEmpty = $('notes-empty');
@@ -573,6 +580,21 @@
 				};
 			}
 
+			function updateSortButtons() {
+				var sorting = state.sortingPhotos;
+				el.sortBtn.hidden = sorting;
+				el.sortDoneBtn.hidden = !sorting;
+				el.photos.classList.toggle('sorting', sorting);
+			}
+
+			function closeLightbox() {
+				el.lightbox.classList.remove('show');
+				state.lightboxPhotoId = null;
+				clearTimeout(state.lightboxConfirmTimer);
+				el.lightboxDel.classList.remove('confirming');
+				el.lightboxDel.textContent = '删除照片';
+			}
+
 			function openPanel(item) {
 				if (!state.available) {
 					toast('浏览器存储不可用，笔记功能无法启用');
@@ -587,6 +609,9 @@
 				el.status.classList.remove('error');
 				el.deleteBtn.classList.remove('confirming');
 				el.deleteBtn.textContent = '删除笔记';
+				state.sortingPhotos = false;
+				state.photoDrag = null;
+				updateSortButtons();
 				el.overlay.classList.add('open');
 				el.panel.classList.add('open');
 				document.body.style.overflow = 'hidden';
@@ -614,9 +639,11 @@
 				state.note = null;
 				state.dirty = false;
 				state.photoDrag = null;
+				state.sortingPhotos = false;
+				updateSortButtons();
+				closeLightbox();
 				el.overlay.classList.remove('open');
 				el.panel.classList.remove('open');
-				el.lightbox.classList.remove('show');
 				document.body.style.overflow = '';
 				el.photos.innerHTML = '';
 				revokePhotoUrls();
@@ -668,9 +695,11 @@
 			document.addEventListener('keydown', function (e) {
 				if (e.keyCode !== 27 && e.key !== 'Escape') return;
 				if (el.lightbox.classList.contains('show')) {
-					el.lightbox.classList.remove('show');
+					closeLightbox();
 				} else if (el.exportMenu && el.exportMenu.classList.contains('open')) {
 					closeExportMenu();
+				} else if (state.sortingPhotos) {
+					exitSortMode();
 				} else if (el.panel.classList.contains('open')) {
 					closePanel();
 				}
@@ -755,6 +784,8 @@
 				var key = state.current.key;
 				var ids = (state.note && state.note.photoIds) || [];
 				el.count.textContent = ids.length + ' 张';
+				var sorting = state.sortingPhotos;
+				updateSortButtons();
 				var chain = Promise.resolve();
 				ids.forEach(function (id) {
 					chain = chain.then(function () {
@@ -766,51 +797,20 @@
 							var wrap = document.createElement('div');
 							wrap.className = 'note-photo';
 							wrap.setAttribute('data-photo-id', id);
-							wrap.addEventListener('pointerdown', onPhotoPointerDown);
+							if (sorting) wrap.draggable = true;
 							var img = document.createElement('img');
-							img.draggable = false;
+							img.draggable = sorting;
 							img.src = url;
 							img.alt = photo.name || '笔记照片';
 							img.onerror = function () { wrap.style.opacity = '.35'; };
-							img.addEventListener('click', function () {
-								el.lightboxImg.src = url;
-								el.lightbox.classList.add('show');
-							});
-							var del = document.createElement('button');
-							del.type = 'button';
-							del.className = 'note-photo-del';
-							del.textContent = '×';
-							del.setAttribute('aria-label', '删除照片');
-							var armed = false;
-							var timer = null;
-							del.addEventListener('click', function (e) {
-								e.stopPropagation();
-								if (!armed) {
-									armed = true;
-									del.classList.add('confirming');
-									del.textContent = '确认';
-									timer = setTimeout(function () {
-										armed = false;
-										del.classList.remove('confirming');
-										del.textContent = '×';
-									}, 3000);
-									return;
-								}
-								clearTimeout(timer);
-								DB.delPhoto(id).then(function () {
-									var idx = state.note.photoIds.indexOf(id);
-									if (idx >= 0) state.note.photoIds.splice(idx, 1);
-									state.dirty = true;
-									return saveCurrentNote().then(function () { return renderPhotos(); });
-								}).then(function () {
-									toast('照片已删除');
-								}).catch(function (err) {
-									toast('删除失败，请重试');
-									console.error('[NotesApp] delete photo failed', err);
+							if (!sorting) {
+								img.addEventListener('click', function () {
+									state.lightboxPhotoId = id;
+									el.lightboxImg.src = url;
+									el.lightbox.classList.add('show');
 								});
-							});
+							}
 							wrap.appendChild(img);
-							wrap.appendChild(del);
 							el.photos.appendChild(wrap);
 						}).catch(function () {});
 					});
@@ -826,62 +826,39 @@
 				return null;
 			}
 
-			function blockPhotoClick() {
-				function block(e) {
-					e.stopPropagation();
-					e.preventDefault();
-					el.photos.removeEventListener('click', block, true);
+			function clearDragStyles() {
+				Array.prototype.forEach.call(el.photos.querySelectorAll('.note-photo'), function (node) {
+					node.classList.remove('dragging');
+				});
+			}
+
+			function onPhotoDragStart(e) {
+				if (!state.sortingPhotos) { e.preventDefault(); return; }
+				var wrap = findPhotoWrap(e.target);
+				if (!wrap) { e.preventDefault(); return; }
+				state.photoDrag = { id: wrap.getAttribute('data-photo-id'), wrap: wrap };
+				if (e.dataTransfer) {
+					e.dataTransfer.effectAllowed = 'move';
+					e.dataTransfer.setData('text/plain', state.photoDrag.id);
 				}
-				el.photos.addEventListener('click', block, true);
 				setTimeout(function () {
-					el.photos.removeEventListener('click', block, true);
+					if (state.photoDrag && state.photoDrag.wrap === wrap) wrap.classList.add('dragging');
 				}, 0);
 			}
 
-			function onPhotoPointerDown(e) {
-				if (!state.note || !state.current || !e.isPrimary) return;
-				if (e.button !== undefined && e.button !== 0) return;
+			function onPhotosDragOver(e) {
+				if (!state.sortingPhotos || !state.photoDrag) return;
+				e.preventDefault();
+				if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
 				var wrap = findPhotoWrap(e.target);
-				if (!wrap || (e.target.closest && e.target.closest('.note-photo-del'))) return;
-				state.photoDrag = {
-					pointerId: e.pointerId,
-					wrap: wrap,
-					startX: e.clientX,
-					startY: e.clientY,
-					moved: false
-				};
-				try { wrap.setPointerCapture(e.pointerId); } catch (err) {}
-			}
-
-			function onPhotoPointerMove(e) {
-				var drag = state.photoDrag;
-				if (!drag || e.pointerId !== drag.pointerId) return;
-				var dx = e.clientX - drag.startX;
-				var dy = e.clientY - drag.startY;
-				if (!drag.moved) {
-					if (dx * dx + dy * dy < 25) return;
-					drag.moved = true;
-					drag.wrap.classList.add('dragging');
-					el.photos.classList.add('sorting');
-				}
-				if (e.cancelable) e.preventDefault();
-				var under = document.elementFromPoint(e.clientX, e.clientY);
-				var other = findPhotoWrap(under);
-				if (!other || other === drag.wrap || !el.photos.contains(other)) return;
-				var rect = other.getBoundingClientRect();
+				var dragged = state.photoDrag.wrap;
+				if (!wrap || wrap === dragged) return;
+				var rect = wrap.getBoundingClientRect();
 				var before = e.clientX < rect.left + rect.width / 2;
-				el.photos.insertBefore(drag.wrap, before ? other : other.nextSibling);
+				el.photos.insertBefore(dragged, before ? wrap : wrap.nextSibling);
 			}
 
-			function onPhotoPointerUp(e) {
-				var drag = state.photoDrag;
-				if (!drag || e.pointerId !== drag.pointerId) return;
-				state.photoDrag = null;
-				try { drag.wrap.releasePointerCapture(e.pointerId); } catch (err) {}
-				if (!drag.moved) return;
-				drag.wrap.classList.remove('dragging');
-				el.photos.classList.remove('sorting');
-				blockPhotoClick();
+			function savePhotoOrder() {
 				var note = state.note;
 				if (!note || !note.photoIds) return;
 				var order = [];
@@ -905,21 +882,87 @@
 				});
 			}
 
-			function onPhotoPointerCancel(e) {
-				var drag = state.photoDrag;
-				if (!drag || e.pointerId !== drag.pointerId) return;
+			function onPhotosDrop(e) {
+				if (!state.sortingPhotos || !state.photoDrag) return;
+				e.preventDefault();
+				clearDragStyles();
 				state.photoDrag = null;
-				try { drag.wrap.releasePointerCapture(e.pointerId); } catch (err) {}
-				drag.wrap.classList.remove('dragging');
-				el.photos.classList.remove('sorting');
-				if (drag.moved) renderPhotos().catch(function () {});
+				savePhotoOrder();
 			}
 
-			document.addEventListener('pointermove', onPhotoPointerMove);
-			document.addEventListener('pointerup', onPhotoPointerUp);
-			document.addEventListener('pointercancel', onPhotoPointerCancel);
+			function onPhotoDragEnd() {
+				var cancelled = !!state.photoDrag;
+				clearDragStyles();
+				state.photoDrag = null;
+				if (cancelled) renderPhotos();
+				else savePhotoOrder();
+			}
 
-			el.lightbox.addEventListener('click', function () { el.lightbox.classList.remove('show'); });
+			function enterSortMode() {
+				if (!state.note || !state.current) return;
+				closeLightbox();
+				state.sortingPhotos = true;
+				state.photoDrag = null;
+				updateSortButtons();
+				renderPhotos().then(function () {
+					toast('拖动照片调整顺序，完成后点「完成」');
+				});
+			}
+
+			function exitSortMode() {
+				state.sortingPhotos = false;
+				state.photoDrag = null;
+				updateSortButtons();
+				renderPhotos();
+			}
+
+			el.sortBtn.addEventListener('click', function () {
+				if (!state.note || (state.note.photoIds || []).length < 2) {
+					toast('至少两张照片才能排序');
+					return;
+				}
+				enterSortMode();
+			});
+			el.sortDoneBtn.addEventListener('click', exitSortMode);
+
+			el.lightboxActions.addEventListener('click', function (e) { e.stopPropagation(); });
+			el.lightboxDel.addEventListener('click', function () {
+				var id = state.lightboxPhotoId;
+				if (!id || !state.note || !state.current) return;
+				if (!el.lightboxDel.classList.contains('confirming')) {
+					el.lightboxDel.classList.add('confirming');
+					el.lightboxDel.textContent = '确认删除？';
+					clearTimeout(state.lightboxConfirmTimer);
+					state.lightboxConfirmTimer = setTimeout(function () {
+						el.lightboxDel.classList.remove('confirming');
+						el.lightboxDel.textContent = '删除照片';
+					}, 4000);
+					return;
+				}
+				clearTimeout(state.lightboxConfirmTimer);
+				el.lightboxDel.classList.remove('confirming');
+				el.lightboxDel.textContent = '删除照片';
+				DB.delPhoto(id).then(function () {
+					var idx = state.note.photoIds.indexOf(id);
+					if (idx >= 0) state.note.photoIds.splice(idx, 1);
+					state.dirty = true;
+					closeLightbox();
+					renderPhotos();
+					return saveCurrentNote();
+				}).then(function () {
+					toast('照片已删除');
+				}).catch(function (err) {
+					toast('删除失败，请重试');
+					console.error('[NotesApp] delete photo failed', err);
+				});
+			});
+
+			el.photos.addEventListener('dragstart', onPhotoDragStart);
+			el.photos.addEventListener('dragover', onPhotosDragOver);
+			el.photos.addEventListener('drop', onPhotosDrop);
+			el.photos.addEventListener('dragend', onPhotoDragEnd);
+
+			el.lightbox.addEventListener('click', closeLightbox);
 
 			el.file.addEventListener('change', function () {
 				var files = Array.prototype.slice.call(el.file.files || []);
