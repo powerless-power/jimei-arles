@@ -1222,7 +1222,11 @@
 			border-radius: 11px;
 			overflow: hidden;
 			background: #f0f0f2;
-			box-shadow: 0 1px 3px #0001
+			box-shadow: 0 1px 3px #0001;
+			cursor: grab;
+			touch-action: none;
+			user-select: none;
+			-webkit-user-select: none
 		}
 
 		.note-photo img {
@@ -1231,6 +1235,19 @@
 			object-fit: cover;
 			display: block;
 			cursor: zoom-in
+		}
+
+		.note-photo.dragging {
+			z-index: 2;
+			opacity: .6;
+			transform: scale(1.06);
+			cursor: grabbing;
+			pointer-events: none;
+			box-shadow: 0 6px 18px #0003
+		}
+
+		.note-photo-strip.sorting .note-photo img {
+			cursor: grabbing
 		}
 
 		.note-photo-del {

@@ -204,7 +204,8 @@
 				pdfLoading: null,
 				fontRegistered: false,
 				notesRenderId: 0,
-				notesUrls: []
+				notesUrls: [],
+				photoDrag: null
 			};
 
 			var el = {};
@@ -472,17 +473,27 @@
 					var strip = document.createElement('div');
 					strip.className = 'note-card-photos';
 					card.appendChild(strip);
+					var photos = [];
+					var chain = Promise.resolve();
 					ids.forEach(function (id) {
-						DB.getPhoto(id).then(function (photo) {
-							if (renderId !== state.notesRenderId || !photo || !photo.blob) return;
+						chain = chain.then(function () {
+							return DB.getPhoto(id).then(function (photo) {
+								photos.push(photo);
+							});
+						});
+					});
+					chain.then(function () {
+						if (renderId !== state.notesRenderId) return;
+						photos.forEach(function (photo) {
+							if (!photo || !photo.blob) return;
 							var url = URL.createObjectURL(photo.blob);
 							state.notesUrls.push(url);
 							var img = document.createElement('img');
 							img.src = url;
 							img.alt = photo.name || '笔记照片';
 							strip.appendChild(img);
-						}).catch(function () {});
-					});
+						});
+					}).catch(function () {});
 				}
 
 				var foot = document.createElement('div');
@@ -602,6 +613,7 @@
 				state.current = null;
 				state.note = null;
 				state.dirty = false;
+				state.photoDrag = null;
 				el.overlay.classList.remove('open');
 				el.panel.classList.remove('open');
 				el.lightbox.classList.remove('show');
@@ -753,7 +765,10 @@
 							state.photoUrls[id] = url;
 							var wrap = document.createElement('div');
 							wrap.className = 'note-photo';
+							wrap.setAttribute('data-photo-id', id);
+							wrap.addEventListener('pointerdown', onPhotoPointerDown);
 							var img = document.createElement('img');
+							img.draggable = false;
 							img.src = url;
 							img.alt = photo.name || '笔记照片';
 							img.onerror = function () { wrap.style.opacity = '.35'; };
@@ -802,6 +817,107 @@
 				});
 				return chain;
 			}
+
+			function findPhotoWrap(node) {
+				while (node && node !== el.photos) {
+					if (node.classList && node.classList.contains('note-photo')) return node;
+					node = node.parentNode;
+				}
+				return null;
+			}
+
+			function blockPhotoClick() {
+				function block(e) {
+					e.stopPropagation();
+					e.preventDefault();
+					el.photos.removeEventListener('click', block, true);
+				}
+				el.photos.addEventListener('click', block, true);
+				setTimeout(function () {
+					el.photos.removeEventListener('click', block, true);
+				}, 0);
+			}
+
+			function onPhotoPointerDown(e) {
+				if (!state.note || !state.current || !e.isPrimary) return;
+				if (e.button !== undefined && e.button !== 0) return;
+				var wrap = findPhotoWrap(e.target);
+				if (!wrap || (e.target.closest && e.target.closest('.note-photo-del'))) return;
+				state.photoDrag = {
+					pointerId: e.pointerId,
+					wrap: wrap,
+					startX: e.clientX,
+					startY: e.clientY,
+					moved: false
+				};
+				try { wrap.setPointerCapture(e.pointerId); } catch (err) {}
+			}
+
+			function onPhotoPointerMove(e) {
+				var drag = state.photoDrag;
+				if (!drag || e.pointerId !== drag.pointerId) return;
+				var dx = e.clientX - drag.startX;
+				var dy = e.clientY - drag.startY;
+				if (!drag.moved) {
+					if (dx * dx + dy * dy < 25) return;
+					drag.moved = true;
+					drag.wrap.classList.add('dragging');
+					el.photos.classList.add('sorting');
+				}
+				if (e.cancelable) e.preventDefault();
+				var under = document.elementFromPoint(e.clientX, e.clientY);
+				var other = findPhotoWrap(under);
+				if (!other || other === drag.wrap || !el.photos.contains(other)) return;
+				var rect = other.getBoundingClientRect();
+				var before = e.clientX < rect.left + rect.width / 2;
+				el.photos.insertBefore(drag.wrap, before ? other : other.nextSibling);
+			}
+
+			function onPhotoPointerUp(e) {
+				var drag = state.photoDrag;
+				if (!drag || e.pointerId !== drag.pointerId) return;
+				state.photoDrag = null;
+				try { drag.wrap.releasePointerCapture(e.pointerId); } catch (err) {}
+				if (!drag.moved) return;
+				drag.wrap.classList.remove('dragging');
+				el.photos.classList.remove('sorting');
+				blockPhotoClick();
+				var note = state.note;
+				if (!note || !note.photoIds) return;
+				var order = [];
+				Array.prototype.forEach.call(el.photos.querySelectorAll('.note-photo[data-photo-id]'), function (node) {
+					order.push(node.getAttribute('data-photo-id'));
+				});
+				if (order.length !== note.photoIds.length) return;
+				var changed = false;
+				for (var i = 0; i < order.length; i++) {
+					if (order[i] !== note.photoIds[i]) { changed = true; break; }
+				}
+				if (!changed) return;
+				note.photoIds = order;
+				state.dirty = true;
+				saveCurrentNote().then(function () {
+					toast('照片顺序已保存');
+				}).catch(function (err) {
+					setStatus('排序保存失败，点击重试', true);
+					toast('排序保存失败，请重试');
+					console.error('[NotesApp] reorder photos failed', err);
+				});
+			}
+
+			function onPhotoPointerCancel(e) {
+				var drag = state.photoDrag;
+				if (!drag || e.pointerId !== drag.pointerId) return;
+				state.photoDrag = null;
+				try { drag.wrap.releasePointerCapture(e.pointerId); } catch (err) {}
+				drag.wrap.classList.remove('dragging');
+				el.photos.classList.remove('sorting');
+				if (drag.moved) renderPhotos().catch(function () {});
+			}
+
+			document.addEventListener('pointermove', onPhotoPointerMove);
+			document.addEventListener('pointerup', onPhotoPointerUp);
+			document.addEventListener('pointercancel', onPhotoPointerCancel);
 
 			el.lightbox.addEventListener('click', function () { el.lightbox.classList.remove('show'); });
 
